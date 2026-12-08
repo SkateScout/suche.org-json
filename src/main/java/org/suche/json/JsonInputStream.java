@@ -288,13 +288,27 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 
 	private String [] parseStringArray(String[] b) throws IOException {
 		var idx = 0;
+		var expectValue = false;
 		while (true) {
 			skipWhitespace();
-			if (pos < limit && buffer[pos] == ']') { pos++; lastArraySize = idx; return Arrays.copyOf(b, idx); }
+			if (pos >= limit) { ensure(1); if (pos >= limit) throwInvalid("Unexpected end in String array"); }
+			final var c = buffer[pos];
+			if (c == ']') {
+				if (expectValue) throwInvalid("Trailing comma in String array");
+				pos++;
+				lastArraySize = idx;
+				return Arrays.copyOf(b, idx);
+			}
+			if (idx > 0 && !expectValue) throwInvalid("Expected comma in String array");
 			if (idx == b.length) b = Arrays.copyOf(b, b.length << 1);
-			b[idx] = parseStringValue();
+			if (c == 'n') {
+				parseNull();
+				b[idx] = null;
+			} else {
+				b[idx] = parseStringValue();
+			}
 			idx++;
-			consumeCommaIfPresent();
+			expectValue = consumeCommaIfPresent();
 		}
 	}
 
