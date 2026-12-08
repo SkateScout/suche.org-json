@@ -294,7 +294,20 @@ public final class JsonOutputStream implements AutoCloseable {
 		safeBoolean(b);
 	}
 
+	private void safeNull() {
+		commaNeeded = true;
+		INT_VIEW.set(buffer, pos, NULL_MAGIC);
+		pos += 4;
+	}
+
+	/** Called from JsonDateTime.java */
+	void writeNull() throws IOException {
+		if (pos + 4 > buffer.length) flushBuffer();
+		safeNull();
+	}
+
 	private void writeEscapedString(final String s) throws IOException {
+		if(s == null) { writeNull(); return; }
 		commaNeeded = true;
 		final var sLen = s.length();
 		mayFlush(sLen+2);
@@ -514,18 +527,6 @@ public final class JsonOutputStream implements AutoCloseable {
 		SHORT_VIEW.set(buffer, pos, EMPTY_ARRAY);
 		pos += 2;
 		commaNeeded = true;
-	}
-
-	private void safeNull() {
-		commaNeeded = true;
-		INT_VIEW.set(buffer, pos, NULL_MAGIC);
-		pos += 4;
-	}
-
-	/** Called from JsonDateTime.java */
-	void writeNull() throws IOException {
-		if (pos + 4 > buffer.length) flushBuffer();
-		safeNull();
 	}
 
 	private void closeArray() throws IOException {
