@@ -115,21 +115,21 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 	private void parseQuotedIntLong(final ObjectMeta meta, final Object context, final int targetIdx) throws IOException {
 		pos++;
 		final var val = parseLongPrimitive();
-		if (pos >= limit || buffer[pos++] != '"') throwTypeMismatch(meta, targetIdx, "Expected closing quote after numeric value");
+		if (pos >= limit || buffer[pos++] != '"') throwTypeMismatch(meta, context, targetIdx, "Expected closing quote after numeric value");
 		meta.setLong(this, context, targetIdx, val);
 	}
 
 	private void parseQuotedDoubleFloat(final ObjectMeta meta, final Object context, final int targetIdx) throws IOException {
 		pos++;
 		final var val = parseDoublePrimitive();
-		if (pos >= limit || buffer[pos++] != '"') throwTypeMismatch(meta, targetIdx, "Expected closing quote after float value");
+		if (pos >= limit || buffer[pos++] != '"') throwTypeMismatch(meta, context, targetIdx, "Expected closing quote after float value");
 		meta.setDouble(this, context, targetIdx, val);
 	}
 
 	private void parseQuotedBoolean(final ObjectMeta meta, final Object context, final int targetIdx) throws IOException {
 		pos++;
 		final var val = parseBooleanPrimitive();
-		if (pos >= limit || buffer[pos++] != '"') throwTypeMismatch(meta, targetIdx, "Expected closing quote after float value");
+		if (pos >= limit || buffer[pos++] != '"') throwTypeMismatch(meta, context, targetIdx, "Expected closing quote after float value");
 		meta.set(this, context, targetIdx, val);
 	}
 
@@ -315,7 +315,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 			switch (b) {
 			case '\t', '\n', '\r', ' ' -> { pos++; skipWhitespace(); }
 			case '"' -> {
-				if (needsComma) throwTypeMismatch(meta, idx, "Expected comma bevore STRING");
+				if (needsComma) throwTypeMismatch(meta, context, idx , "Expected comma bevore STRING");
 				if (curTypeDesc >= 0L && idx < 0) {
 					idx = parseStringKeyAsIndex(context, meta);
 					needsComma = false;
@@ -347,8 +347,8 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 				trailingComma = hasComma;
 			}
 			case 'n' -> {
-				if (needsComma) throwTypeMismatch(meta, idx, "Expected comma before NULL");
-				if (curTypeDesc >= 0L && idx < 0) throwTypeMismatch(meta, idx, "Expected key before NULL");
+				if (needsComma) throwTypeMismatch(meta, context, idx , "Expected comma before NULL");
+				if (curTypeDesc >= 0L && idx < 0) throwTypeMismatch(meta, context, idx , "Expected key before NULL");
 				fillNullValue(curTypeDesc, context, idx, meta);
 				idx = curTypeDesc < 0L ? idx + 1 : -1;
 				final var hasComma = consumeCommaIfPresent();
@@ -356,8 +356,8 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 				trailingComma = hasComma;
 			}
 			case 't', 'f' -> {
-				if (needsComma) throwTypeMismatch(meta, idx, "Expected comma before BOOLEAN");
-				if (curTypeDesc >= 0L && idx < 0) throwTypeMismatch(meta, idx, "Expected key before BOOLEAN");
+				if (needsComma) throwTypeMismatch(meta, context, idx , "Expected comma before BOOLEAN");
+				if (curTypeDesc >= 0L && idx < 0) throwTypeMismatch(meta, context, idx , "Expected key before BOOLEAN");
 				meta.setBoolean(this, context, idx, parseTrueOrFalse(b == 't'));
 				idx = curTypeDesc < 0L ? idx + 1 : -1;
 				final var hasComma = consumeCommaIfPresent();
@@ -365,8 +365,8 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 				trailingComma = hasComma;
 			}
 			case '{' -> {
-				if (needsComma                  ) throwTypeMismatch(meta, idx, "Expected comma before OBJECT");
-				if (curTypeDesc >= 0L && idx < 0) throwTypeMismatch(meta, idx, "Expected key before OBJECT");
+				if (needsComma                  ) throwTypeMismatch(meta, context, idx , "Expected comma before OBJECT");
+				if (curTypeDesc >= 0L && idx < 0) throwTypeMismatch(meta, context, idx , "Expected key before OBJECT");
 				final var nextDesc = meta.fieldDescriptor(idx);
 				if (nextDesc < 0L || (nextDesc & 1L) != 0L) {
 					pos++;
@@ -379,13 +379,12 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 						needsComma = !hasComma;
 						trailingComma = hasComma;
 					} else {
-						throwTypeMismatch(meta, idx, "Expected got unexpected '{'");
+						throwTypeMismatch(meta, context, idx , "Expected got unexpected '{'");
 					}
 				} else {
 					engineStack.push(curTypeDesc, context, meta, idx, stackLimit);
-					curTypeDesc = meta.fieldDescriptor(idx);
+					curTypeDesc = nextDesc;
 					pos++;
-					if (curTypeDesc < 0L || (curTypeDesc & 1L) != 0L) throwTypeMismatch(meta, idx, "Expected got unexpected '{'");
 					meta = metaCache[(int) (curTypeDesc >> 1)];
 					context = meta.start(this);
 					idx = -1;
@@ -396,9 +395,9 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 			case '}', ']' -> {
 				if (trailingComma) throwInvalid("Trailing comma");
 				if (b == '}') {
-					if (curTypeDesc    <  0L) throwTypeMismatch(meta, idx, "Expected ']', got '}'");
-					if (idx            >= 0 ) throwTypeMismatch(meta, idx, "Expected value, got '}'");
-				} else if (curTypeDesc >= 0L) throwTypeMismatch(meta, idx, "Expected '}', got ']'");
+					if (curTypeDesc    <  0L) throwTypeMismatch(meta, context, idx , "Expected ']', got '}'");
+					if (idx            >= 0 ) throwTypeMismatch(meta, context, idx , "Expected value, got '}'");
+				} else if (curTypeDesc >= 0L) throwTypeMismatch(meta, context, idx , "Expected '}', got ']'");
 
 				pos++;
 				final var finishedObj = meta.end(this, context);
@@ -420,7 +419,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 				pos++;
 				var childDesc = meta.fieldDescriptor(idx);
 				if (childDesc >= 0L) {
-					if ((int) (childDesc >> 1)!= ObjectMeta.IDX_MAP) throwTypeMismatch(meta, idx, OBJECT_INSTEAD_OF_ARRAY);
+					if ((int) (childDesc >> 1)!= ObjectMeta.IDX_MAP) throwTypeMismatch(meta, context, idx , OBJECT_INSTEAD_OF_ARRAY);
 					childDesc = ObjectMeta.DESC_COLLECTION;
 				}
 				if ((childDesc & 1L) != 0L && childDesc < 0L) {
@@ -611,7 +610,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 						pos++;
 						meta.set(this, context, targetIdx, null);
 					} else {
-						throwTypeMismatch(meta, targetIdx, "Expected array, got '{'");
+						throwTypeMismatch(meta, context, targetIdx, "Expected primitive or array, got '{'");
 					}
 				} else {
 					final var childMeta = meta.childMeta(targetIdx);
@@ -628,7 +627,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 			case '[' -> {
 				final var childdDesc = targetTD;
 				final var metaIdx = (int) (childdDesc >>> 1);
-				if (childdDesc >= 0L && metaIdx != ObjectMeta.IDX_GENERIC && metaIdx != ObjectMeta.IDX_MAP) throwTypeMismatch(meta, targetIdx, OBJECT_INSTEAD_OF_ARRAY);
+				if (childdDesc >= 0L && metaIdx != ObjectMeta.IDX_GENERIC && metaIdx != ObjectMeta.IDX_MAP) throwTypeMismatch(meta, context, targetIdx, OBJECT_INSTEAD_OF_ARRAY);
 				if ((childdDesc & 1L) != 0L && childdDesc < 0L) {
 					pos++;
 					meta.set(this, context, targetIdx, parsePrimitiveArray(childdDesc));
@@ -645,7 +644,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 					}
 				}
 			}
-			default -> throwTypeMismatch(meta, targetIdx, "Unexpected CHAR");
+			default -> throwTypeMismatch(meta, context, targetIdx, "Unexpected CHAR");
 			}
 			if (pos < limit && buffer[pos] == ',') { pos++; expectKey = true; } else expectKey = consumeCommaSlow();
 		}
@@ -672,7 +671,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 				b = buffer[pos];
 			}
 			if (b == ']') {
-				if (expectValue) throwTypeMismatch(meta, idx, "Trailing comma in array");
+				if (expectValue) throwTypeMismatch(meta, context, idx , "Trailing comma in array");
 				pos++;
 				return meta.end(this, context);
 			}
@@ -703,7 +702,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 					arrFallbackMeta = isFallbackToCollection ? metaCache[ObjectMeta.IDX_COLLECTION] : childMeta != null ? childMeta : metaCache[ObjectMeta.IDX_COLLECTION];
 					arrPassDesc = isFallbackToCollection ? ObjectMeta.DESC_COLLECTION : childDesc == 0L ? ObjectMeta.DESC_COLLECTION : childDesc;
 				}
-				if (childDesc < 0L || isPrimitive) throwTypeMismatch(meta, idx, "Expected array, got '{'");
+				if (childDesc < 0L || isPrimitive) throwTypeMismatch(meta, context, idx , "Expected array, got '{'");
 				if (recursionDeep >= limitDepth) {
 					meta.set(this, context, idx, runStateEngine(objPassDesc, objFallbackMeta.start(this), objFallbackMeta, -1));
 				} else {
@@ -722,7 +721,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 					arrFallbackMeta = isFallbackToCollection ? metaCache[ObjectMeta.IDX_COLLECTION] : childMeta != null ? childMeta : metaCache[ObjectMeta.IDX_COLLECTION];
 					arrPassDesc     = isFallbackToCollection ?           ObjectMeta.DESC_COLLECTION : childDesc == 0L ? ObjectMeta.DESC_COLLECTION : childDesc;
 				}
-				if (childDesc >= 0L && metaIdx != ObjectMeta.IDX_GENERIC && metaIdx != ObjectMeta.IDX_MAP) throwTypeMismatch(meta, idx, OBJECT_INSTEAD_OF_ARRAY);
+				if (childDesc >= 0L && metaIdx != ObjectMeta.IDX_GENERIC && metaIdx != ObjectMeta.IDX_MAP) throwTypeMismatch(meta, context, idx , OBJECT_INSTEAD_OF_ARRAY);
 				if (isPrimitive && childDesc < 0L) {
 					pos++;
 					meta.set(this, context, idx, parsePrimitiveArray(childDesc));
@@ -745,7 +744,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 			} else {
 				expectValue = consumeCommaSlow();
 				if (!expectValue && (pos >= limit || buffer[pos] != ']')) {
-					throwTypeMismatch(meta, idx, "Comma or closing bracket expected");
+					throwTypeMismatch(meta, context, idx, "Comma or closing bracket expected");
 				}
 			}
 		}
@@ -756,19 +755,31 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 	 * Extracted into a separate method to keep the bytecode footprint
 	 * of the hot path minimal for optimal JIT inlining.
 	 */
-	private void throwTypeMismatch(final ObjectMeta meta, final int targetIdx, final String baseMsg) {
+	private void throwTypeMismatch(final ObjectMeta meta, final Object context, final int targetIdx, final String baseMsg) {
 		var className = "UnknownClass";
 		var fieldName = "unknownField";
 		var fieldType = "unknownType";
 		if (meta != null) {
 			if (meta.className instanceof final String t) className = t;
-			if (targetIdx >= 0 && meta.components != null && targetIdx < meta.components.length) {
+			if (meta.metaType == ObjectMeta.TYPE_MAP) {
+				if (context instanceof final ParseContext pc && pc.currentKey != null) {
+					fieldName = String.valueOf(pc.currentKey);
+				}
+				if (meta.genericCompType != null) {
+					fieldType = meta.genericCompType.getTypeName();
+				} else if (meta.types != null && meta.types.length > 0 && meta.types[0] != null) {
+					fieldType = meta.types[0].getTypeName();
+				}
+			} else if (targetIdx >= 0 && meta.components != null && targetIdx < meta.components.length) {
 				final var c = meta.components[targetIdx];
 				fieldName = c.name();
 				fieldType = c.valueType().getTypeName();
+			} else if (meta.metaType == ObjectMeta.TYPE_COLLECTION || meta.metaType == ObjectMeta.TYPE_OBJ_ARRAY) {
+				fieldName = "[" + targetIdx + "]";
+				if (meta.genericCompType != null) fieldType = meta.genericCompType.getTypeName();
+				else if (meta.types != null && meta.types.length > 0 && meta.types[0] != null) fieldType = meta.types[0].getTypeName();
 			}
 		}
-		throwInvalid(baseMsg + " for field["+targetIdx+"] {"+fieldType+"} '" + fieldName + "' in target class '" + className + "'");
+		throwInvalid(baseMsg + " for field[" + targetIdx + "] {" + fieldType + "} '" + fieldName + "' in target class '" + className + "'");
 	}
-
 }
