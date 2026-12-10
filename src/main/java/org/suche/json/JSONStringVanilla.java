@@ -118,6 +118,7 @@ final class JSONStringVanilla implements JSONStringProvider {
 					if (accLen > 0) {
 						JSONString.LONG_VIEW.set(dst, dstOff, acc);
 						dstOff += accLen;
+						accLen = 0;
 					}
 					break;
 				}
