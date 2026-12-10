@@ -13,7 +13,7 @@ final class JSONStringVanilla implements JSONStringProvider {
 	@Override public long encodeChunk(final String s, int sOff, final int sLen, final byte[] dst, int dstOff, final int dstLen) {
 		final var startS     = sOff;
 		final var startD     = dstOff;
-		final var safeLimitD = dstLen - 16; // 16-byte safety margin for 8-byte accumulator writes
+		final var safeLimitD = dstLen - 24; // 24-byte safety margin for 8-byte accumulator writes + final flush
 		while (sOff < sLen && dstOff < safeLimitD) {
 			// 1. FAST PATH: SWAR 4-byte unrolled loop for clean ASCII runs
 			final var runLimit = sOff + Math.min(sLen - sOff, safeLimitD - dstOff);
@@ -52,9 +52,9 @@ final class JSONStringVanilla implements JSONStringProvider {
 			var acc = 0L;
 			var accLen = 0;
 			var c = s.charAt(sOff);
-			while (dstOff < safeLimitD) { // sOff < sLen is guaranteed by entry check and loop exit
+			while (dstOff < safeLimitD) {
 				// Flush when the accumulator needs space for UTF-16 (up to 4 bytes)
-				if (accLen > 2) {
+				if (accLen > 4) {
 					JSONString.LONG_VIEW.set(dst, dstOff, acc);
 					dstOff += accLen;
 					acc = 0;
@@ -65,8 +65,15 @@ final class JSONStringVanilla implements JSONStringProvider {
 				if (d < 8) {
 					if (d == 0) {
 						final var entry = LATIN1_TABLE[c];
-						acc |= entry << (accLen << 3);
-						accLen += (int) (entry >>> 56);
+						final var len = (int) (entry >>> 56);
+						if (accLen + len > 8) {
+							JSONString.LONG_VIEW.set(dst, dstOff, acc);
+							dstOff += accLen;
+							acc = 0;
+							accLen = 0;
+						}
+						acc |= (entry & 0x00FFFFFFFFFFFFFFL) << (accLen << 3);
+						accLen += len;
 					} else {
 						final var utf8 = 0xC0L | c >> 6
 								|       (0x80L | c & 0x3F) << 8;
