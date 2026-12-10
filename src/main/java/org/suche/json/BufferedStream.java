@@ -88,6 +88,7 @@ abstract sealed class BufferedStream  implements MetaPool permits JsonInputStrea
 		this.pos               = 0;
 		this.limit             = 0;
 		this.depth             = -1;
+		this.readDone          = 0;
 		onceInternalSize = 0;
 		if (cfg.enableDeduplication()) {
 			if (this.internPool       == null) {
