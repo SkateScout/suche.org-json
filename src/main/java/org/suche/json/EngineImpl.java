@@ -137,7 +137,7 @@ final class EngineImpl implements InternalEngine {
 		if (Collection.class.isAssignableFrom(rawType)) return this.getDynamicMetaId(type, valueType, ObjectMeta.TYPE_COLLECTION);
 		if (Map       .class.isAssignableFrom(rawType)) return this.getDynamicMetaId(type, valueType, ObjectMeta.TYPE_MAP       );
 
-		return this.metaIdOf(valueType != null && valueType != Object.class ? valueType : type);
+		return metaIdOf(valueType != null && valueType != Object.class ? valueType : type);
 	}
 
 	// Not used in hot path only by resolveDescriptor in Constructor
@@ -234,6 +234,14 @@ final class EngineImpl implements InternalEngine {
 
 			final ObjectMeta r;
 			if      ( clazz.isSealed    ()) r = SealedUnionMapper.build(this, clazz, t.cacheIndex);
+			else if (clazz.isArray()) {
+				final var compType = clazz.componentType();
+				final var dynId = getDynamicMetaId(clazz, compType, ObjectMeta.TYPE_OBJ_ARRAY);
+				t.cacheIndex = dynId;
+				t.metaObject = metaCache[dynId];
+				t.building   = false;
+				return dynId;
+			}
 			else if (clazz.isPrimitive () || clazz.isArray() || 0 != (clazz.getModifiers() & MOG_IGNORE) || isJDKClass(clazz)) r = ObjectMeta.NULL;
 			else if ( clazz.isRecord    ()) r = ObjectMeta.ofRecord(this, type, clazz.asSubclass(Record.class), t.cacheIndex);
 			else if ( clazz.isEnum      ()) r = ObjectMeta.ofEnum(this, clazz.asSubclass(Enum.class), t.cacheIndex);
