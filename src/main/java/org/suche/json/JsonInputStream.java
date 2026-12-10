@@ -464,7 +464,7 @@ public final class JsonInputStream extends BufferedStream implements AutoCloseab
 	public <T> T readObject(final Type targetType) throws Throwable {
 		skipWhitespace();
 		if (pos >= limit) {
-			if(offset()==0) return null;
+			// if(offset()==0) return null; FIXME via option
 			throwInvalid("Empty JSON document");
 		}
 

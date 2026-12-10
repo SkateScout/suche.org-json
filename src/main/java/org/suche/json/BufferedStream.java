@@ -389,7 +389,7 @@ abstract sealed class BufferedStream  implements MetaPool permits JsonInputStrea
 
 	final Object parseNull() throws IOException {
 		if(limit - pos < 4) ensure(4);
-		if (limit - pos < 4 || (int) JSONStringAddOpens.INT_VIEW.get(buffer, pos) != NULL_MAGIC) throwInvalid("Not expected NULL");
+		if (limit - pos < 4 || (int) JSONString.INT_VIEW.get(buffer, pos) != NULL_MAGIC) throwInvalid("Not expected NULL");
 		pos += 4;
 		return null;
 	}
@@ -419,8 +419,8 @@ abstract sealed class BufferedStream  implements MetaPool permits JsonInputStrea
 		if(limit - pos < l) ensure(l);
 		if (limit - pos >= l) {
 			if (expected) {
-				if    ((int) JSONStringAddOpens.INT_VIEW.get(buffer, pos) == TRUE_MAGIC                         ) { pos += l; return expected; }
-			} else if ((int) JSONStringAddOpens.INT_VIEW.get(buffer, pos) == FALSE_MAGIC && buffer[pos+4] == 'e') { pos += l; return expected; }
+				if    ((int) JSONString.INT_VIEW.get(buffer, pos) == TRUE_MAGIC                         ) { pos += l; return expected; }
+			} else if ((int) JSONString.INT_VIEW.get(buffer, pos) == FALSE_MAGIC && buffer[pos+4] == 'e') { pos += l; return expected; }
 		}
 		throwInvalid("Bollean not true or false");
 		return false; // Will never called
@@ -445,7 +445,7 @@ abstract sealed class BufferedStream  implements MetaPool permits JsonInputStrea
 
 	final Boolean parseTrue() throws IOException {
 		if(limit - pos < 4) ensure(4);
-		if (limit - pos < 4 || (int) JSONStringAddOpens.INT_VIEW.get(buffer, pos) != TRUE_MAGIC) throwInvalid("Not expected TRUE");
+		if (limit - pos < 4 || (int) JSONString.INT_VIEW.get(buffer, pos) != TRUE_MAGIC) throwInvalid("Not expected TRUE");
 		pos += 4;
 		return Boolean.TRUE;
 	}
@@ -453,7 +453,7 @@ abstract sealed class BufferedStream  implements MetaPool permits JsonInputStrea
 	final Boolean parseFalse() throws IOException {
 		if(limit - pos < 5) ensure(5);
 		// Fast-Path: Prüfe 4 Bytes "fals" und das 5. Byte 'e'
-		if (limit - pos < 5 || (int) JSONStringAddOpens.INT_VIEW.get(buffer, pos) != FALSE_MAGIC || buffer[pos+4] != 'e')
+		if (limit - pos < 5 || (int) JSONString.INT_VIEW.get(buffer, pos) != FALSE_MAGIC || buffer[pos+4] != 'e')
 			throwInvalid("Not valid FALSE");
 		pos += 5;
 		return Boolean.FALSE;
@@ -466,7 +466,7 @@ abstract sealed class BufferedStream  implements MetaPool permits JsonInputStrea
 	private static final String UNESCAPE_CONTRL = "Unescaped control character in string";
 
 	private int parseHexAt(final int index) {
-		final var word = (int) JSONStringAddOpens.INT_VIEW.get(buffer, index);
+		final var word = (int) JSONString.INT_VIEW.get(buffer, index);
 		// Pre-check: If any byte is > 127, it is not valid ASCII hex
 		if ((word & 0x80808080) != 0) throwInvalid("Invalid HEX escape sequence: " + java.util.HexFormat.of().formatHex(buffer, index, index + 4));
 		// Check '0'-'9' (0x30 to 0x39)

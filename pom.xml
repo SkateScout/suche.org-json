@@ -12,7 +12,9 @@
         	<revision>0.0.0-SNAPSHOT</revision>
 		<maven.compiler.release>27</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<jmh.version>1.37</jmh.version>
+		<jmh.version>1.38-SNAPSHOT</jmh.version>
+		<fuzz.iterations>50000</fuzz.iterations>
+		<style.color>never</style.color>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -58,8 +60,45 @@
                <groupId>org.apache.maven.plugins</groupId>
                <artifactId>maven-surefire-plugin</artifactId>
                <version>3.2.5</version>
-                <configuration>
-                </configuration>
+               <configuration>
+                   <!-- Normale Tests unverändert, ohne Sonderflags -->
+                   <excludes>
+                       <exclude>**/JSONStringFuzzTest.java</exclude>
+                   </excludes>
+               </configuration>
+               <executions>
+                   <!-- Fuzzer mit allen Providern (Vanilla + AddOpens + VectorAPI) -->
+                   <execution>
+                       <id>fuzz-all-providers</id>
+                       <phase>test</phase>
+                       <goals><goal>test</goal></goals>
+                       <configuration>
+                           <excludes combine.self="override"/>
+                           <includes>
+                               <include>**/JSONStringFuzzTest.java</include>
+                           </includes>
+                           <useModulePath>false</useModulePath>
+                           <argLine>--sun-misc-unsafe-memory-access=allow --add-opens java.base/java.lang=ALL-UNNAMED --enable-preview --add-modules jdk.incubator.vector</argLine>
+                           <systemPropertyVariables>
+                               <fuzz.iterations>${fuzz.iterations}</fuzz.iterations>
+                           </systemPropertyVariables>
+                       </configuration>
+                   </execution>
+                   <!-- Nackte JVM: so läuft dein Fallback beim Anwender (Provider = Vanilla) -->
+                   <execution>
+                       <id>fuzz-vanilla-only</id>
+                       <phase>test</phase>
+                       <goals><goal>test</goal></goals>
+                       <configuration>
+                           <excludes combine.self="override"/>
+                           <test>JSONStringFuzzTest#buildJsonKeyMatchesReference</test>
+                           <useModulePath>false</useModulePath>
+                           <systemPropertyVariables>
+                               <fuzz.iterations>${fuzz.iterations}</fuzz.iterations>
+                           </systemPropertyVariables>
+                       </configuration>
+                   </execution>
+               </executions>
            </plugin>
            <plugin>
                 <groupId>io.github.git-commit-id</groupId>

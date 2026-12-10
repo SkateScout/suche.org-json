@@ -11,15 +11,18 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.Base64;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import org.junit.jupiter.api.Test;
+import org.suche.json.CompactMap;
 import org.suche.json.JSONObject;
 import org.suche.json.JsonEngine;
 import org.suche.json.MetaConfig;
+import org.suche.json.junit.JsonTestSuiteTest.T1.MyTimes;
 
 public class JsonTestSuiteTest {
 	public sealed interface SealedInterface permits ClassA, ClassB {}
@@ -32,6 +35,18 @@ public class JsonTestSuiteTest {
 	public record Base64Payload(byte[] data, String Type, int id) { }
 	public record Base64Container(byte[] data) { }
 
+	public record T1 (boolean logCategory) {
+
+		public record MyTimes (
+				java.time.OffsetDateTime offsetDateTime,
+				java.time.LocalDateTime  localDateTime ,
+				java.time.ZonedDateTime  zonedDateTime ,
+				java.time.LocalDate      localDate     ,
+				java.time.LocalTime      localTime     ,
+				java.time.Instant        instant
+				) { }
+	}
+
 	private static final String FIXED_JSON= """
 			{"l":{"A":[{"data":"127.001"}],"AAAA":[{"data":"::1"}]}}
 			""";
@@ -42,10 +57,37 @@ public class JsonTestSuiteTest {
 	}
 
 	public static void main(final String[] argc) {
-		final var c  = JsonEngine.of(FIXED_JSON, JSONObject.class);
-		System.out.println("C "+c);
-		final var ca  = JsonEngine.of(FIXED_JSON, MyCacheMax.class);
-		System.out.println("Ca "+ca);
+		System.out.println("a "+JsonEngine.of("{\"logCategory\":true}", T1.class));
+		System.out.println("C "+JsonEngine.of(FIXED_JSON, JSONObject.class));
+		System.out.println("Ca "+JsonEngine.of(FIXED_JSON, MyCacheMax.class));
+		System.out.println("MyTimes "+JsonEngine.of("""
+				{"offsetDateTime": "2026-10-24T12:23:45.123Z"
+				,"localDateTime" : "2026-10-24T14:23:45.123"
+				,"zonedDateTime" : "2026-10-24T12:23:45"
+				,"localDate"     : "2026-10-24T12:23:45.123456Z"
+				,"localTime"     : "2026-10-24T12:23:45.123Z"
+				,"instant"       : "2026-10-24T12:23:45.123Z"
+				}
+				""", MyTimes.class));
+		System.out.println("MyTimes "+JsonEngine.of("""
+				{"a":{"b":{"c":1}}}
+				""", CompactMap.class).getJSONObject("a").getJSONObject("b").getInt("c"));
+		final var j = JsonEngine.of("""
+				{"alert":{"level":1,"t":"2026-10-22T20:58:38.533Z","type":3}
+				,"bat":{"t":"2026-10-25T08:20:00.668Z","v":3}
+				,"mac":"DD:DD:DD:DD:DD:DD","name":"WZ","receiverId":-1111111111111
+				,"relh":{"t":"2026-10-25T08:20:00.668Z","v":62}
+				,"t":"2026-10-25T08:20:00.668Z","temp":{"t":"2026-10-25T08:20:00.668Z","v":19.2}
+				}
+				""", CompactMap.class);
+		final var temp = j.get("temp") instanceof final Map m && m.get("v") instanceof final Number v ? v.doubleValue() : null;
+
+		final var j2 = JsonEngine.of("""
+				{"a":{"useRedir":false,"headers":{"Service-Worker-Allowed":"/","Cache-Control":"no-cache, no-store, max-age=0, must-revalidate"}
+				}}
+								""", CompactMap.class);
+		System.out.println("false === "+j2.optJSONObject("a").optBoolean("useRedir", true));
+
 	}
 
 	@Test

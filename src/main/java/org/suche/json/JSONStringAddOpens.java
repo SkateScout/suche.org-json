@@ -14,8 +14,6 @@ final class JSONStringAddOpens implements JSONStringProvider {
 	// Coder constants from java.lang.String
 	static final byte       LATIN1 = 0;
 	static final byte       UTF16  = 1;
-	static final VarHandle INT_VIEW   = MethodHandles.byteArrayViewVarHandle(int  [].class, ByteOrder.LITTLE_ENDIAN);
-	static final VarHandle SHORT_VIEW = MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.LITTLE_ENDIAN);
 	static final MethodHandle STRING_SECRET_CONSTRUCTOR;
 	private static final long       UTF16_QUOTE_PATTERN     = 0x0022002200220022L; // '"' in every byte
 	private static final long       UTF16_BACKSLASH_PATTERN = 0x005C005C005C005CL; // '\' in every byte
@@ -32,15 +30,16 @@ final class JSONStringAddOpens implements JSONStringProvider {
 		VarHandle vh = null;
 		VarHandle ch = null;
 		MethodHandle mh = null;
-		try {
-			final var lookup = MethodHandles.privateLookupIn(String.class, MethodHandles.lookup());
-			vh = lookup.findVarHandle(String.class, "value", byte[].class);
-			ch = lookup.findVarHandle(String.class, "coder", byte.class);
-			mh = lookup.findConstructor(String.class, MethodType.methodType(void.class, byte[].class, byte.class));
-			o = new JSONStringAddOpens();
-		} catch (final Exception _) {
-			// Trigger fallback in the selector
-		}
+		if(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN)
+			try {
+				final var lookup = MethodHandles.privateLookupIn(String.class, MethodHandles.lookup());
+				vh = lookup.findVarHandle(String.class, "value", byte[].class);
+				ch = lookup.findVarHandle(String.class, "coder", byte.class);
+				mh = lookup.findConstructor(String.class, MethodType.methodType(void.class, byte[].class, byte.class));
+				o = new JSONStringAddOpens();
+			} catch (final Exception _) {
+				// Trigger fallback in the selector
+			}
 		STRING_SECRET_CONSTRUCTOR = mh;
 		VALUE_HANDLE = vh;
 		CODER_HANDLE = ch;
@@ -73,23 +72,23 @@ final class JSONStringAddOpens implements JSONStringProvider {
 			JSONString.LONG_VIEW.set(dst, dstOff, word);
 			// Check for Quote (0x22), Backslash (0x5C), Non-ASCII (>0x7F) or Control (<0x20)
 			final var quoteXor     = word ^ JSONString.QUOTE_PATTERN;
-			final var hasQuote     = (quoteXor     - JSONString.SWARN) & ~quoteXor;
+			final var hasQuote     = quoteXor     - JSONString.SWARN & ~quoteXor;
 			final var backslashXor = word ^ JSONString.BACKSLASH_PATTERN;
-			final var hasBackslash = (backslashXor - JSONString.SWARN) & ~backslashXor;
-			final var hasControl   = ~((word + JSONString.CONTROL_PATTERN) | word);
+			final var hasBackslash = backslashXor - JSONString.SWARN & ~backslashXor;
+			final var hasControl   = ~(word + JSONString.CONTROL_PATTERN | word);
 			// Combine using boolean distributive property
 			final var badMask      = (hasQuote | hasBackslash | word | hasControl) & JSONString.SWARN_MASK_HIGH;
 			if (badMask != 0) {
 				// Extract the number of valid bytes before the first special character
-				final var safeBytes = (Long.numberOfTrailingZeros(badMask) >>> 3);
-				sOff   += safeBytes;
-				dstOff += safeBytes;
-				// Inline processing of the special character
-				final var c = (int) (word >>> (safeBytes << 3)) & 0xFF;
-				final var entry = JSONString.LATIN1_TABLE[c]; // Array lookup (O(1)) and sOff increment
-				JSONString.LONG_VIEW.set(dst, dstOff, entry);       // Write 8 bytes (payload + garbage + length byte)
-				dstOff += (int) (entry >>> 56);                     // Shift offset by actual length
-				sOff++;
+				final var safeBytes = Long.numberOfTrailingZeros(badMask) >>> 3;
+		sOff   += safeBytes;
+		dstOff += safeBytes;
+		// Inline processing of the special character
+		final var c = (int) (word >>> (safeBytes << 3)) & 0xFF;
+		final var entry = JSONString.LATIN1_TABLE[c]; // Array lookup (O(1)) and sOff increment
+		JSONString.LONG_VIEW.set(dst, dstOff, entry);       // Write 8 bytes (payload + garbage + length byte)
+		dstOff += (int) (entry >>> 56);                     // Shift offset by actual length
+		sOff++;
 			} else {
 				// Everything is safe ASCII, all 8 bytes are used
 				sOff   += 8;
@@ -111,20 +110,20 @@ final class JSONStringAddOpens implements JSONStringProvider {
 			// 1. Exaktes Laden ohne Array-Out-Of-Bounds (Branchless auf x86 via Jump Table)
 			switch (remaining) {
 			case 1: word = src[sOff] & 0xFFL; customMask = 0x80L; break;
-			case 2: word =  (short) SHORT_VIEW.get(src, sOff) & 0xFFFFL; customMask = 0x8080L; break;
-			case 3: word = ((short) SHORT_VIEW.get(src, sOff) & 0xFFFFL) | ((src[sOff + 2] & 0xFFL) << 16); customMask = 0x808080L; break;
-			case 4: word =  (int  ) INT_VIEW  .get(src, sOff) & 0xFFFFFFFFL; customMask = 0x80808080L; break;
-			case 5: word = ((int  ) INT_VIEW  .get(src, sOff) & 0xFFFFFFFFL) | ((src[sOff + 4] & 0xFFL) << 32); customMask = 0x8080808080L; break;
-			case 6: word = ((int  ) INT_VIEW  .get(src, sOff) & 0xFFFFFFFFL) | (((short)SHORT_VIEW.get(src, sOff + 4) & 0xFFFFL) << 32); customMask = 0x808080808080L; break;
-			case 7: word = ((int  ) INT_VIEW  .get(src, sOff) & 0xFFFFFFFFL) | (((short)SHORT_VIEW.get(src, sOff + 4) & 0xFFFFL) << 32) | ((src[sOff + 6] & 0xFFL) << 48); customMask = 0x80808080808080L; break;
+			case 2: word = (short) JSONString.SHORT_VIEW.get(src, sOff) & 0xFFFFL; customMask = 0x8080L; break;
+			case 3: word = (short) JSONString.SHORT_VIEW.get(src, sOff) & 0xFFFFL | (src[sOff + 2] & 0xFFL) << 16; customMask = 0x808080L; break;
+			case 4: word = (int  ) JSONString.INT_VIEW  .get(src, sOff) & 0xFFFFFFFFL; customMask = 0x80808080L; break;
+			case 5: word = (int  ) JSONString.INT_VIEW  .get(src, sOff) & 0xFFFFFFFFL | (src[sOff + 4] & 0xFFL) << 32; customMask = 0x8080808080L; break;
+			case 6: word = (int  ) JSONString.INT_VIEW  .get(src, sOff) & 0xFFFFFFFFL | ((short)JSONString.SHORT_VIEW.get(src, sOff + 4) & 0xFFFFL) << 32; customMask = 0x808080808080L; break;
+			case 7: word = (int  ) JSONString.INT_VIEW  .get(src, sOff) & 0xFFFFFFFFL | ((short)JSONString.SHORT_VIEW.get(src, sOff + 4) & 0xFFFFL) << 32 | (src[sOff + 6] & 0xFFL) << 48; customMask = 0x80808080808080L; break;
 			}
 
 			// 2. SWAR Check mit passgenauer Maske! (Schneidet False Positives ab)
 			final var quoteXor     = word ^ JSONString.QUOTE_PATTERN;
-			final var hasQuote     = (quoteXor     - JSONString.SWARN) & ~quoteXor;
+			final var hasQuote     = quoteXor     - JSONString.SWARN & ~quoteXor;
 			final var backslashXor = word ^ JSONString.BACKSLASH_PATTERN;
-			final var hasBackslash = (backslashXor - JSONString.SWARN) & ~backslashXor;
-			final var hasControl   = ~((word + JSONString.CONTROL_PATTERN) | word);
+			final var hasBackslash = backslashXor - JSONString.SWARN & ~backslashXor;
+			final var hasControl   = ~(word + JSONString.CONTROL_PATTERN | word);
 			final var badMask      = (hasQuote | hasBackslash | word | hasControl) & customMask;
 
 			if (badMask == 0) {
@@ -132,7 +131,7 @@ final class JSONStringAddOpens implements JSONStringProvider {
 				JSONString.LONG_VIEW.set(dst, dstOff, word);
 				dstOff += remaining;
 				sOff += remaining;
-				return (((long) (sOff - startS)) << 32) | ((dstOff - startD) & 0xFFFFFFFFL);
+				return (long) (sOff - startS) << 32 | dstOff - startD & 0xFFFFFFFFL;
 			}
 		}
 
@@ -143,7 +142,7 @@ final class JSONStringAddOpens implements JSONStringProvider {
 			JSONString.LONG_VIEW.set(dst, dstOff, entry);
 			dstOff += (int) (entry >>> 56);
 		}
-		return (((long) (sOff - startS)) << 32) | ((dstOff - startD) & 0xFFFFFFFFL);
+		return (long) (sOff - startS) << 32 | dstOff - startD & 0xFFFFFFFFL;
 	}
 
 	static long encodeUTF16(final byte[] src, int sOff, final int sLen, final byte[] dst, int dstOff, final int dstLen) {
@@ -166,38 +165,35 @@ final class JSONStringAddOpens implements JSONStringProvider {
 
 				final var quoteXor     = word ^ UTF16_QUOTE_PATTERN;
 				final var backslashXor = word ^ UTF16_BACKSLASH_PATTERN;
-				final var hasQuote     = (quoteXor     - UTF16_SWARN) & ~quoteXor;
-				final var hasBackslash = (backslashXor - UTF16_SWARN) & ~backslashXor;
-				final var hasControl   = ~((word + UTF16_CONTROL) | word) & UTF16_CONTROL_MASK;
+				final var hasQuote     = quoteXor     - UTF16_SWARN & ~quoteXor;
+				final var hasBackslash = backslashXor - UTF16_SWARN & ~backslashXor;
+				final var hasControl   = ~(word + UTF16_CONTROL | word) & UTF16_CONTROL_MASK;
 				final var badMask      = (hasQuote | hasBackslash | word | hasControl) & UTF16_NON_ASCII_PATTERN;
 
 				if (badMask != 0) {
-					final var safeChars = (Long.numberOfTrailingZeros(badMask) >>> 4);
-					if(safeChars > 0) {
-						var w = word & 0x00FF00FF00FF00FFL;
-						w = (w | (w >>> 8)) & 0x0000FFFF0000FFFFL;
-						INT_VIEW.set(dst, dstOff, (int) (w | (w >>> 16)));						sOff   += safeChars;
-						dstOff += safeChars;
-					}
-					final var c = (char) (word >>> (safeChars << 4));
-					if (c <= 255) {
-						// Sliding Window: Process Latin1 escapes inline
-						final var entry = JSONString.LATIN1_TABLE[c];
-						JSONString.LONG_VIEW.set(dst, dstOff, entry);
-						dstOff += (int) (entry >>> 56);
-						sOff++;
-						continue; // Back to SWAR!
-					}
-					// True Unicode (> 255) -> Exit to accumulator!
-					break;
+					final var safeChars = Long.numberOfTrailingZeros(badMask) >>> 4;
+				if(safeChars > 0) {
+					var w = word & 0x00FF00FF00FF00FFL;
+					w = (w | w >>> 8) & 0x0000FFFF0000FFFFL;
+					JSONString.INT_VIEW.set(dst, dstOff, (int) (w | w >>> 16));						sOff   += safeChars;
+					dstOff += safeChars;
+				}
+				final var c = (char) (word >>> (safeChars << 4));
+				if (c <= 255) {
+					// Sliding Window: Process Latin1 escapes inline
+					final var entry = JSONString.LATIN1_TABLE[c];
+					JSONString.LONG_VIEW.set(dst, dstOff, entry);
+					dstOff += (int) (entry >>> 56);
+					sOff++;
+					continue; // Back to SWAR!
+				}
+				// True Unicode (> 255) -> Exit to accumulator!
+				break;
 				}
 
-				// Pure ASCII success
-				// INT_VIEW.set(dst, dstOff, (int) (word  * MAGIC_4X16_to_4X8) >>> 48); // FIXME Defekt
-
 				var w = word;
-				w = (w | (w >>> 8)) & 0x0000FFFF0000FFFFL;
-				INT_VIEW.set(dst, dstOff, (int) (w | (w >>> 16)));
+				w = (w | w >>> 8) & 0x0000FFFF0000FFFFL;
+				JSONString.INT_VIEW.set(dst, dstOff, (int) (w | w >>> 16));
 
 				sOff   += 4;
 				dstOff += 4;
@@ -228,10 +224,10 @@ final class JSONStringAddOpens implements JSONStringProvider {
 					var skip = safeLimitS - sOff;
 					if (skip > 0) skip = 0;
 
-					wordAcc = (long) JSONString.LONG_VIEW.get(src, (sOff + skip) << 1);
+					wordAcc = (long) JSONString.LONG_VIEW.get(src, sOff + skip << 1);
 
 					if (skip < 0) {
-						wordAcc >>>= (-skip << 4);
+						wordAcc >>>= -skip << 4;
 					charsInWord = 4 + skip;
 					} else {
 						charsInWord = 4;
@@ -239,64 +235,63 @@ final class JSONStringAddOpens implements JSONStringProvider {
 				}
 
 				final var c = (char) wordAcc;
-				wordAcc = (wordAcc >>> 16);
-				charsInWord--;
-				// ---------------------------------------------
+				wordAcc = wordAcc >>> 16;
+					charsInWord--;
+					// ---------------------------------------------
 
-				if (c <= 255) {
-					// 1. Direkt im Accumulator verarbeiten!
-					final var entry = JSONString.LATIN1_TABLE[c];
-					acc |= entry << (accLen << 3);
-					accLen += (int) (entry >>> 56);
-					sOff++;
+					if (c <= 255) {
+						// 1. Direkt im Accumulator verarbeiten!
+						final var entry = JSONString.LATIN1_TABLE[c];
+						acc |= (entry & 0x00FFFFFFFFFFFFFFL) << (accLen << 3);
+						accLen += (int) (entry >>> 56);
+						sOff++;
 
-					// 2. Anti-Ping-Pong Guard:
-					// Nur zurück zum SWAR-Fast-Path springen, wenn noch ein massiver
-					// ASCII/Latin1-Block zu erwarten ist (z.B. > 8 Zeichen).
-					if (sLen - sOff > 8) {
-						if (accLen > 0) {
-							JSONString.LONG_VIEW.set(dst, dstOff, acc);
-							dstOff += accLen;
-							acc = 0;
-							accLen = 0;
+						// 2. Anti-Ping-Pong Guard:
+						// Nur zurück zum SWAR-Fast-Path springen, wenn noch ein massiver
+						// ASCII/Latin1-Block zu erwarten ist (z.B. > 8 Zeichen).
+						if (sLen - sOff > 8) {
+							if (accLen > 0) {
+								JSONString.LONG_VIEW.set(dst, dstOff, acc);
+								dstOff += accLen;
+								acc = 0;
+								accLen = 0;
+							}
+							break; // Zurück in die äußere SWAR-Schleife!
 						}
-						break; // Zurück in die äußere SWAR-Schleife!
-					}
-				} else if (Character.isHighSurrogate(c) && sOff + 1 < sLen) {
-					final var lowPos = (sOff + 1) << 1;
-					final var low = (char) ((src[lowPos] & 0xFF) | ((src[lowPos + 1] & 0xFF) << 8));
+					} else if (Character.isSurrogate(c)) {
+						if (Character.isHighSurrogate(c) && sOff + 1 < sLen) {
+							final var lowPos = sOff + 1 << 1;
+							final var low = (char) (src[lowPos] & 0xFF | (src[lowPos + 1] & 0xFF) << 8);
+							if (Character.isLowSurrogate(low)) {
+								final var cp = Character.toCodePoint(c, low);
+								final var utf8 = 0xF0L | cp >> 18 | (0x80L | cp >> 12 & 0x3F) << 8 | (0x80L | cp >> 6  & 0x3F) << 16 | (0x80L | cp & 0x3F) << 24;
+							acc |= utf8 << (accLen << 3);
+							accLen += 4;
+							sOff += 2;
+							charsInWord = 0; // Force a next 8-byte load in the next iteration
+							} else {
+								acc |= (long) '?' << (accLen << 3);
+								accLen++;
+								sOff++;
+							}
+						} else {
+							acc |= (long) '?' << (accLen << 3);
+							accLen++;
+							sOff++;
+						}
 
-					if (Character.isLowSurrogate(low)) {
-						final var cp = Character.toCodePoint(c, low);
-						// Pure 64-Bit Mathematik ohne redundante byte-Casts
-						final var utf8 = (0xF0L | (cp >> 18)) |
-								((0x80L | ((cp >> 12) & 0x3F)) << 8) |
-								((0x80L | ((cp >> 6)  & 0x3F)) << 16) |
-								((0x80L | (cp & 0x3F)) << 24);
-						acc |= utf8 << (accLen << 3);
-						accLen += 4;
-						sOff += 2;
-						charsInWord = 0; // Force a next 8-byte load in the next iteration
 					} else {
-						acc |= ((long) '?') << (accLen << 3);
-						accLen++;
+						if (c >= 0x800) {
+							final var utf8 = 0xE0L | c >> 12 | (0x80L | c >> 6 & 0x3F) << 8 | (0x80L | c & 0x3F) << 16;
+							acc |= utf8 << (accLen << 3);
+							accLen += 3;
+						} else {
+							final var utf8 = 0xC0L | c >> 6 | (0x80L | c & 0x3F) << 8;
+							acc |= utf8 << (accLen << 3);
+							accLen += 2;
+						}
 						sOff++;
 					}
-				} else {
-					if (c >= 0x800) {
-						final var utf8 = (0xE0L | (c >> 12)) |
-								((0x80L | ((c >> 6) & 0x3F)) << 8) |
-								((0x80L | (c & 0x3F)) << 16);
-						acc |= utf8 << (accLen << 3);
-						accLen += 3;
-					} else {
-						final var utf8 = (0xC0L | (c >> 6)) |
-								((0x80L | (c & 0x3F)) << 8);
-						acc |= utf8 << (accLen << 3);
-						accLen += 2;
-					}
-					sOff++;
-				}
 			}
 
 			// Final accumulator flush before the end or return
@@ -317,16 +312,16 @@ final class JSONStringAddOpens implements JSONStringProvider {
 			var customMask = 0L;
 
 			switch (remaining) {
-			case 1: word = (short) SHORT_VIEW.get(src, sOff << 1) & 0xFFFFL; customMask = 0xFF80L; break;
-			case 2: word = (int) INT_VIEW.get(src, sOff << 1) & 0xFFFFFFFFL; customMask = 0xFF80FF80L; break;
-			case 3: word = ((int) INT_VIEW.get(src, sOff << 1) & 0xFFFFFFFFL) | (((short)SHORT_VIEW.get(src, (sOff << 1) + 4) & 0xFFFFL) << 32); customMask = 0xFF80FF80FF80L; break;
+			case 1: word = (short) JSONString.SHORT_VIEW.get(src, sOff << 1) & 0xFFFFL; customMask = 0xFF80L; break;
+			case 2: word = (int) JSONString.INT_VIEW.get(src, sOff << 1) & 0xFFFFFFFFL; customMask = 0xFF80FF80L; break;
+			case 3: word = (int) JSONString.INT_VIEW.get(src, sOff << 1) & 0xFFFFFFFFL | ((short)JSONString.SHORT_VIEW.get(src, (sOff << 1) + 4) & 0xFFFFL) << 32; customMask = 0xFF80FF80FF80L; break;
 			}
 
 			final var quoteXor     = word ^ UTF16_QUOTE_PATTERN;
 			final var backslashXor = word ^ UTF16_BACKSLASH_PATTERN;
-			final var hasQuote     = (quoteXor     - UTF16_SWARN) & ~quoteXor;
-			final var hasBackslash = (backslashXor - UTF16_SWARN) & ~backslashXor;
-			final var hasControl   = ~((word + UTF16_CONTROL) | word) & UTF16_CONTROL_MASK;
+			final var hasQuote     = quoteXor     - UTF16_SWARN & ~quoteXor;
+			final var hasBackslash = backslashXor - UTF16_SWARN & ~backslashXor;
+			final var hasControl   = ~(word + UTF16_CONTROL | word) & UTF16_CONTROL_MASK;
 			final var badMask      = (hasQuote | hasBackslash | word | hasControl) & customMask;
 
 			if (badMask == 0) {
@@ -334,47 +329,50 @@ final class JSONStringAddOpens implements JSONStringProvider {
 				// INT_VIEW.set(dst, dstOff, (int) (word * MAGIC_4X16_to_4X8 >>> 48));
 
 				var w = word;
-				w = (w | (w >>> 8)) & 0x0000FFFF0000FFFFL;
-				INT_VIEW.set(dst, dstOff, (int) (w | (w >>> 16)));
+				w = (w | w >>> 8) & 0x0000FFFF0000FFFFL;
+				JSONString.INT_VIEW.set(dst, dstOff, (int) (w | w >>> 16));
 
 				dstOff += remaining;
 				sOff += remaining;
-				return (((long) (sOff - startS)) << 32) | ((dstOff - startD) & 0xFFFFFFFFL);
+				return (long) (sOff - startS) << 32 | dstOff - startD & 0xFFFFFFFFL;
 			}
 		}
 
 		// --- SCALAR CLEANUP ---
 		while (sOff < sLen && dstOff <= dstLen - 8) {
 			final var bytePos = sOff << 1;
-			final var c = (char) ((src[bytePos] & 0xFF) | ((src[bytePos + 1] & 0xFF) << 8));
+			final var c = (char) (src[bytePos] & 0xFF | (src[bytePos + 1] & 0xFF) << 8);
 			sOff++;
 
 			if (c <= 255) {
 				final var entry = JSONString.LATIN1_TABLE[c];
 				JSONString.LONG_VIEW.set(dst, dstOff, entry);
 				dstOff += (int) (entry >>> 56);
-			} else if (Character.isHighSurrogate(c) && sOff < sLen) {
-				final var low = (char) ((src[sOff << 1] & 0xFF) | ((src[(sOff << 1) + 1] & 0xFF) << 8));
-				if (Character.isLowSurrogate(low)) {
-					final var cp = Character.toCodePoint(c, low);
-					dst[dstOff++] = (byte) (0xF0 | (cp >> 18));
-					dst[dstOff++] = (byte) (0x80 | ((cp >> 12) & 0x3F));
-					dst[dstOff++] = (byte) (0x80 | ((cp >> 6) & 0x3F));
-					dst[dstOff++] = (byte) (0x80 | (cp & 0x3F));
+			} else if (Character.isSurrogate(c)) {
+				if (Character.isHighSurrogate(c) && sOff < sLen) {
+					final var low = (char) (src[sOff << 1] & 0xFF | (src[(sOff << 1) + 1] & 0xFF) << 8);
+					if (Character.isLowSurrogate(low)) {					final var cp = Character.toCodePoint(c, low);
+					dst[dstOff++] = (byte) (0xF0 | cp >> 18);
+					dst[dstOff++] = (byte) (0x80 | cp >> 12 & 0x3F);
+					dst[dstOff++] = (byte) (0x80 | cp >> 6 & 0x3F);
+					dst[dstOff++] = (byte) (0x80 | cp & 0x3F);
 					sOff++;
+					} else {
+						dst[dstOff++] = '?';
+					}
 				} else {
 					dst[dstOff++] = '?';
 				}
 			} else {
 				if (c >= 0x800) {
-					dst[dstOff++] = (byte) (0xE0 | (c >> 12));
-					dst[dstOff++] = (byte) (0x80 | ((c >> 6) & 0x3F));
+					dst[dstOff++] = (byte) (0xE0 | c >> 12);
+					dst[dstOff++] = (byte) (0x80 | c >> 6 & 0x3F);
 				} else {
-					dst[dstOff++] = (byte) (0xC0 | (c >> 6));
+					dst[dstOff++] = (byte) (0xC0 | c >> 6);
 				}
-				dst[dstOff++] = (byte) (0x80 | (c & 0x3F));
+				dst[dstOff++] = (byte) (0x80 | c & 0x3F);
 			}
 		}
-		return (((long) (sOff - startS)) << 32) | ((dstOff - startD) & 0xFFFFFFFFL);
+		return (long) (sOff - startS) << 32 | dstOff - startD & 0xFFFFFFFFL;
 	}
 }

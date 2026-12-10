@@ -24,7 +24,7 @@ final class JSONStringVectorAPI implements JSONStringProvider {
 		final var startS     = sOff;
 		final var startD     = dstOff;
 		final var safeLimitS = sLen   - V_LEN;
-		final var safeLimitD = dstLen - (V_LEN * 2); // Mehr Puffer für den breiteren Vector
+		final var safeLimitD = dstLen - V_LEN * 2; // Mehr Puffer für den breiteren Vector
 		while (sOff <= safeLimitS && dstOff <= safeLimitD) {
 			// Load 32 (oder 64) Bytes in einem einzigen Takt!
 			final var v = ByteVector.fromArray(SPECIES, src, sOff);
@@ -99,38 +99,37 @@ final class JSONStringVectorAPI implements JSONStringProvider {
 			// 2. Skalarer Fallback
 			if (sOff < sLen && dstOff < safeLimitD) {
 				final var bytePos = sOff << 1;
-				final var c = (char) ((src[bytePos] & 0xFF) | ((src[bytePos + 1] & 0xFF) << 8));
+				final var c = (char) (src[bytePos] & 0xFF | (src[bytePos + 1] & 0xFF) << 8);
 				sOff++;
 				if (c <= 255) {
 					final var entry = JSONString.LATIN1_TABLE[c];
 					JSONString.LONG_VIEW.set(dst, dstOff, entry);
 					dstOff += (int) (entry >>> 56);
-				} else if (Character.isHighSurrogate(c) && sOff + 1 < sLen) {
-					final var low =  (char) ((src[bytePos + 2] & 0xFF) | ((src[bytePos + 3] & 0xFF) << 8));
-					if (Character.isLowSurrogate(low)) {
-						final var cp = Character.toCodePoint(c, low);
-						dst[dstOff++] = (byte) (0xF0 | (cp >> 18));
-						dst[dstOff++] = (byte) (0x80 | ((cp >> 12) & 0x3F));
-						dst[dstOff++] = (byte) (0x80 | ((cp >> 6) & 0x3F));
-						dst[dstOff++] = (byte) (0x80 | (cp & 0x3F));
-						sOff += 2;
-					} else {
-						dst[dstOff++] = '?';
-						sOff++;
-					}
+				} else if (Character.isSurrogate(c)) {
+					if (Character.isHighSurrogate(c) && sOff < sLen) {
+						final var low = (char) (src[sOff << 1] & 0xFF | (src[(sOff << 1) + 1] & 0xFF) << 8);
+						if (Character.isLowSurrogate(low)) {
+							final var cp = Character.toCodePoint(c, low);
+							dst[dstOff++] = (byte) (0xF0 | cp >> 18);
+							dst[dstOff++] = (byte) (0x80 | cp >> 12 & 0x3F);
+							dst[dstOff++] = (byte) (0x80 | cp >> 6 & 0x3F);
+							dst[dstOff++] = (byte) (0x80 | cp & 0x3F);
+							sOff++;                       // nur noch das Low-Surrogat
+						} else dst[dstOff++] = '?';
+					} else dst[dstOff++] = '?';
 				} else {
 					if (c >= 0x800) {
-						dst[dstOff++] = (byte) (0xE0 | (c >> 12));
-						dst[dstOff++] = (byte) (0x80 | ((c >> 6) & 0x3F));
+						dst[dstOff++] = (byte) (0xE0 | c >> 12);
+						dst[dstOff++] = (byte) (0x80 | c >> 6 & 0x3F);
 					} else {
-						dst[dstOff++] = (byte) (0xC0 | (c >> 6));
+						dst[dstOff++] = (byte) (0xC0 | c >> 6);
 					}
-					dst[dstOff++] = (byte) (0x80 | (c & 0x3F));
-					sOff++;
+					dst[dstOff++] = (byte) (0x80 | c & 0x3F);
+					// kein weiteres sOff++
 				}
 			}
 		}
-		return (((long) (sOff - startS)) << 32) | ((dstOff - startD) & 0xFFFFFFFFL);
+		return (long) (sOff - startS) << 32 | dstOff - startD & 0xFFFFFFFFL;
 	}
 
 	@Override public long encodeChunk(final String s, final int sOff, final int sLen, final byte[] dst, final int dstOff, final int dstLen) {

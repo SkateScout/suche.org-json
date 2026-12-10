@@ -19,7 +19,6 @@ import org.openjdk.jmh.infra.Blackhole;
 import org.suche.json.JsonEngine;
 import org.suche.json.MetaConfig;
 
-import com.alibaba.fastjson2.JSON;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -28,15 +27,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @OutputTimeUnit(TimeUnit.SECONDS)
 @Warmup(iterations = 3, time = 2, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 5, time = 2, timeUnit = TimeUnit.SECONDS)
-@Fork(  value = 1,
-jvmArgsAppend = {
-		"-XX:+UnlockDiagnosticVMOptions",
-		"-XX:+LogCompilation",
-		"-XX:LogFile=jit_metafactory.log",
-})
+@Fork(  value = 3)
 public class JsonSerializationBenchmark {
-	// "--add-exports", "org.suche.json/org.suche.json=ALL-UNNAMED",
-	// "--add-opens",   "org.suche.json/org.suche.json=ALL-UNNAMED"
 	private ObjectMapper jacksonMapper;
 	private JsonEngine myEngine;
 	private Object testData;
@@ -44,7 +36,7 @@ public class JsonSerializationBenchmark {
 	private ByteArrayOutputStream jacksonOs;
 
 	@Param({
-		// "canada.json", "citm_catalog.json",
+		"canada.json", "citm_catalog.json",
 		"twitter.json"
 	})
 	public String fileName;
@@ -73,20 +65,31 @@ public class JsonSerializationBenchmark {
 
 	@Benchmark
 	public void benchmarkFastjson2(final Blackhole bh) {
-		final var bytes = JSON.toJSONBytes(testData);
+		final var bytes = com.alibaba.fastjson2.JSON.toJSONBytes(testData);
 		bh.consume(bytes);
 	}
 
 	@Benchmark
-	@Fork(value = 1, jvmArgsAppend = {"--add-opens", "java.base/java.lang=ALL-UNNAMED"})
 	public void benchmarkMyEngineVanilla(final Blackhole bh) throws Exception {
 		myOs.reset();
 		try (var s = myEngine.jsonOutputStream(myOs)) { s.writeObject(testData); }
 		bh.consume(myOs.size());
 	}
 
-	// @Benchmark @Fork(value = 1)
+	@Benchmark @Fork(jvmArgsAppend = {"--add-opens", "java.base/java.lang=ALL-UNNAMED"}) //
 	public void benchmarkMyEngineAddOpens(final Blackhole bh) throws Exception {
+		myOs.reset();
+		try (var s = myEngine.jsonOutputStream(myOs)) { s.writeObject(testData); }
+		bh.consume(myOs.size());
+	}
+
+	@Benchmark
+	@Fork(value = 3, jvmArgsAppend = {
+			"--enable-preview",
+			"--add-modules", "jdk.incubator.vector",
+			"--add-opens",   "java.base/java.lang=ALL-UNNAMED"
+	})
+	public void benchmarkMyEngineVectorApi(final Blackhole bh) throws Exception {
 		myOs.reset();
 		try (var s = myEngine.jsonOutputStream(myOs)) { s.writeObject(testData); }
 		bh.consume(myOs.size());

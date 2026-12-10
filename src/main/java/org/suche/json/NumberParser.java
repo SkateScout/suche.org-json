@@ -35,7 +35,7 @@ final class NumberParser {
 		var lExpNeg        = false;
 		final var startPos       = pos;
 
-		var start = (int)JSONStringAddOpens.INT_VIEW.get(buffer, pos);
+		var start = (int)JSONString.INT_VIEW.get(buffer, pos);
 
 		var stopChar = (byte) start;
 		if (stopChar == '-') {
@@ -61,14 +61,14 @@ final class NumberParser {
 			while (sigDigits <= 10) {
 				final var word = (long) JSONString.LONG_VIEW.get(buffer, pos);
 				final var val  = word - 0x3030303030303030L;
-				final var non_digits = (val | (val + 0x0606060606060606L)) & 0xF0F0F0F0F0F0F0F0L;
+				final var non_digits = (val | val + 0x0606060606060606L) & 0xF0F0F0F0F0F0F0F0L;
 
 				// --- FAST PATH: Keine Branches, keine TrailingZeros ---
 				// Next extra method since MaxInlineSize would not ioline it so it apear 3 times
 				if (non_digits == 0) {
 					var chunk = val;
-					chunk = (chunk & 0x00FF00FF00FF00FFL) * 10 + ((chunk >>> 8) & 0x00FF00FF00FF00FFL);
-					chunk = (chunk & 0x0000FFFF0000FFFFL) * 100 + ((chunk >>> 16) & 0x0000FFFF0000FFFFL);
+					chunk = (chunk & 0x00FF00FF00FF00FFL) * 10 + (chunk >>> 8 & 0x00FF00FF00FF00FFL);
+					chunk = (chunk & 0x0000FFFF0000FFFFL) * 100 + (chunk >>> 16 & 0x0000FFFF0000FFFFL);
 					chunk = (chunk & 0x00000000FFFFFFFFL) * 10000 + (chunk >>> 32);
 					lNumberVal = lNumberVal * 100000000L + chunk; // Konstante statt POW10_L Array-Lookup!
 					sigDigits += 8;
@@ -79,9 +79,9 @@ final class NumberParser {
 				// --- EXIT PATH ---
 				final var len = Long.numberOfTrailingZeros(non_digits) >>> 3;
 				if (len > 0) {
-					var chunk = val << (64 - (len << 3));
-					chunk = (chunk & 0x00FF00FF00FF00FFL) * 10 + ((chunk >>> 8) & 0x00FF00FF00FF00FFL);
-					chunk = (chunk & 0x0000FFFF0000FFFFL) * 100 + ((chunk >>> 16) & 0x0000FFFF0000FFFFL);
+					var chunk = val << 64 - (len << 3);
+					chunk = (chunk & 0x00FF00FF00FF00FFL) * 10 + (chunk >>> 8 & 0x00FF00FF00FF00FFL);
+					chunk = (chunk & 0x0000FFFF0000FFFFL) * 100 + (chunk >>> 16 & 0x0000FFFF0000FFFFL);
 					chunk = (chunk & 0x00000000FFFFFFFFL) * 10000 + (chunk >>> 32);
 					lNumberVal = lNumberVal * POW10_L[len] + chunk;
 					sigDigits += len;
@@ -100,54 +100,54 @@ final class NumberParser {
 				while (true) {
 					final var word = (long) JSONString.LONG_VIEW.get(buffer, pos);
 					final var val  = word - 0x3030303030303030L;
-					final var non_digits = (val | (val + 0x0606060606060606L)) & 0xF0F0F0F0F0F0F0F0L;
-					final var len = (Long.numberOfTrailingZeros(non_digits) >>> 3);
-					if (sigDigits + len > 19) {
-						// --- DEIN REGISTER DRAIN (Erst ab der 20. Ziffer!) ---
-						final var fill = 19 - sigDigits;
-						for (var i = 0; i < fill; i++) {
-							final var digit = (val >>> (i << 3)) & 0xFF;
-							// protection for Long.MAX_VALUE overflow at 19. Byte
-							if (sigDigits + i == 18 && lNumberVal > 922337203685477580L) break;
-							lNumberVal = lNumberVal * 10L + digit;
-						}
-						sigDigits = 19;
-						final var overflow = len - fill;
-						lVirtualExp += overflow;
+					final var non_digits = (val | val + 0x0606060606060606L) & 0xF0F0F0F0F0F0F0F0L;
+					final var len = Long.numberOfTrailingZeros(non_digits) >>> 3;
+				if (sigDigits + len > 19) {
+					// --- DEIN REGISTER DRAIN (Erst ab der 20. Ziffer!) ---
+					final var fill = 19 - sigDigits;
+					for (var i = 0; i < fill; i++) {
+						final var digit = val >>> (i << 3) & 0xFF;
+						// protection for Long.MAX_VALUE overflow at 19. Byte
+						if (sigDigits + i == 18 && lNumberVal > 922337203685477580L) break;
+						lNumberVal = lNumberVal * 10L + digit;
+					}
+					sigDigits = 19;
+					final var overflow = len - fill;
+					lVirtualExp += overflow;
+					pos += len;
+					if (len < 8) { stopCharFound = (byte) (word >>> (len << 3)); break; }
+					// Memory-Scalar Fallback, if number > 26 digits
+					while (true) {
+						final var d = buffer[pos];
+						if (d < '0' || d > '9') { stopCharFound = d; break; }
+						lVirtualExp++;
+						pos++;
+					}
+					break;
+				}
+				// there are <= 19 digits: use long math
+				if (len > 0) {
+					// safety check for 19. digit number > 9.22 Trillionen
+					if (sigDigits + len == 19 && lNumberVal > 922337203685477580L) {
+						// Fallback in den Drain für die extrem seltenen > Long.MAX_VALUE Integers
+						final var fill = 18 - sigDigits;
+						for (var i = 0; i < fill; i++) lNumberVal = lNumberVal * 10L + (val >>> (i << 3) & 0xFF);
+						sigDigits = 18;
+						lVirtualExp += len - fill;
 						pos += len;
 						if (len < 8) { stopCharFound = (byte) (word >>> (len << 3)); break; }
-						// Memory-Scalar Fallback, if number > 26 digits
-						while (true) {
-							final var d = buffer[pos];
-							if (d < '0' || d > '9') { stopCharFound = d; break; }
-							lVirtualExp++;
-							pos++;
-						}
-						break;
+						continue;
 					}
-					// there are <= 19 digits: use long math
-					if (len > 0) {
-						// safety check for 19. digit number > 9.22 Trillionen
-						if (sigDigits + len == 19 && lNumberVal > 922337203685477580L) {
-							// Fallback in den Drain für die extrem seltenen > Long.MAX_VALUE Integers
-							final var fill = 18 - sigDigits;
-							for (var i = 0; i < fill; i++) lNumberVal = lNumberVal * 10L + ((val >>> (i << 3)) & 0xFF);
-							sigDigits = 18;
-							lVirtualExp += (len - fill);
-							pos += len;
-							if (len < 8) { stopCharFound = (byte) (word >>> (len << 3)); break; }
-							continue;
-						}
 
-						var chunk = val << (64 - (len << 3));
-						chunk = (chunk & 0x00FF00FF00FF00FFL) * 10 + ((chunk >>> 8) & 0x00FF00FF00FF00FFL);
-						chunk = (chunk & 0x0000FFFF0000FFFFL) * 100 + ((chunk >>> 16) & 0x0000FFFF0000FFFFL);
-						chunk = (chunk & 0x00000000FFFFFFFFL) * 10000 + (chunk >>> 32);
-						lNumberVal = lNumberVal * POW10_L[len] + chunk;
-						sigDigits += len;
-						pos += len;
-					}
-					if (len < 8) { stopCharFound = (byte) (word >>> (len << 3)); break; }
+					var chunk = val << 64 - (len << 3);
+					chunk = (chunk & 0x00FF00FF00FF00FFL) * 10 + (chunk >>> 8 & 0x00FF00FF00FF00FFL);
+					chunk = (chunk & 0x0000FFFF0000FFFFL) * 100 + (chunk >>> 16 & 0x0000FFFF0000FFFFL);
+					chunk = (chunk & 0x00000000FFFFFFFFL) * 10000 + (chunk >>> 32);
+					lNumberVal = lNumberVal * POW10_L[len] + chunk;
+					sigDigits += len;
+					pos += len;
+				}
+				if (len < 8) { stopCharFound = (byte) (word >>> (len << 3)); break; }
 				}
 
 			// ====================================================================
@@ -173,8 +173,8 @@ final class NumberParser {
 
 		if (stopChar == 'e' || stopChar == 'E') {
 			final var sign = buffer[++pos];
-			lExpNeg = (sign == '-');
-			pos += ((sign == '-') || (sign == '+')) ? 1 : 0; // Branchless advance
+			lExpNeg = sign == '-';
+			pos += sign == '-' || sign == '+' ? 1 : 0; // Branchless advance
 
 			var expDigits = 0;
 			while (true) {
@@ -196,7 +196,7 @@ final class NumberParser {
 
 		this.numberVal  = lNumberVal;
 		this.isNegative = lIsNegative;
-		this.isFloat    = (this.totalExp != 0);
+		this.isFloat    = this.totalExp != 0;
 		return pos;
 	}
 

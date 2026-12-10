@@ -7,13 +7,17 @@ import java.util.Arrays;
 
 final class JSONString {
 	static final byte[]     hex                     = "0123456789abcdef".getBytes();
+	static final VarHandle  INT_VIEW                = MethodHandles.byteArrayViewVarHandle(int  [].class, ByteOrder.LITTLE_ENDIAN);
+	static final VarHandle  SHORT_VIEW              = MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.LITTLE_ENDIAN);
 	static final VarHandle  LONG_VIEW               = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+
 	static final long       QUOTE_PATTERN           = 0x2222222222222222L; // '"' in every byte
 	static final long       BACKSLASH_PATTERN       = 0x5C5C5C5C5C5C5C5CL; // '\' in every byte
 	static final long       NON_ASCII_PATTERN       = 0x8080808080808080L; // Sign-Bit in every byte
 	static final long       SWARN_MASK_HIGH         = 0x8080808080808080L; // Sign-Bit in every byte
 	static final long       CONTROL_PATTERN         = 0x6060606060606060L;
 	static final long       SWARN                   = 0x0101010101010101L;
+
 
 	static final long[] LATIN1_TABLE = new long[256];
 	static {
@@ -29,15 +33,15 @@ final class JSONString {
 				case '\n' -> new byte[]{'\\', 'n'};
 				case '\r' -> new byte[]{'\\', 'r'};
 				case '\t' -> new byte[]{'\\', 't'};
-				default   -> new byte[]{ '\\', 'u', '0', '0', JSONString.hex[(c >> 4) & 15], JSONString.hex[c & 15] };
+				default   -> new byte[]{ '\\', 'u', '0', '0', JSONString.hex[c >> 4 & 15], JSONString.hex[c & 15] };
 				};
 			} else if (c < 128) bytes = new byte[]{(byte) c}; // Pures ASCII
-			else                bytes = new byte[]{(byte)(0xC0 | (c >> 6)), (byte)(0x80 | (c & 0x3F))}; // 2-Byte UTF-8 für Latin1 > 127
+			else                bytes = new byte[]{(byte)(0xC0 | c >> 6), (byte)(0x80 | c & 0x3F)}; // 2-Byte UTF-8 für Latin1 > 127
 			var word = 0L;
 			// Bytes Little-Endian in den long packen
-			for (var i = 0; i < bytes.length; i++) word |= ((long) (bytes[i] & 0xFF)) << (8 * i);
+			for (var i = 0; i < bytes.length; i++) word |= (long) (bytes[i] & 0xFF) << 8 * i;
 			// Länge in das HÖCHSTE Byte packen!
-			word |= ((long) bytes.length) << 56;
+			word |= (long) bytes.length << 56;
 			LATIN1_TABLE[c] = word;
 		}
 	}
@@ -53,19 +57,24 @@ final class JSONString {
 		JSONStringProvider selected = null;
 		// Check for Add-Opens Version
 
-		try {
-			// Lädt die Klasse nur, wenn die JVM mit --enable-preview gestartet wurde
-			// und die JDK Version EXAKT zur Kompilier-Version passt.
-			final var clazz = Class.forName("org.suche.json.JSONStringVectorAPI");
-			selected = (JSONStringProvider) clazz.getDeclaredConstructor().newInstance();
-		} catch (final Throwable _) {
-			// Catch Throwable fängt UnsupportedClassVersionError (Minor 65535) oder NoClassDefFoundError ab.
-		}
-		if(selected == null) {
-			if(JSONStringAddOpens.ONCE != null) selected = JSONStringAddOpens.ONCE;
-			// Fallback to Vanilla (always works)
-			else                                selected = JSONStringVanilla.INSTANCE;
-		}
+		if(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) {
+			if(ModuleLayer.boot().findModule("jdk.incubator.vector").isPresent())
+				try {
+					// Lädt die Klasse nur, wenn die JVM mit --enable-preview gestartet wurde
+					// und die JDK Version EXAKT zur Kompilier-Version passt.
+					final var clazz = Class.forName("org.suche.json.JSONStringVectorAPI");
+					selected = (JSONStringProvider) clazz.getDeclaredConstructor().newInstance();
+				} catch (final Throwable _) {
+					// Catch Throwable fängt UnsupportedClassVersionError (Minor 65535) oder NoClassDefFoundError ab.
+				}
+			if(selected == null) {
+				if(String.class.getModule().isOpen("java.lang", JSONString.class.getModule())
+						&& JSONStringAddOpens.ONCE != null) selected = JSONStringAddOpens.ONCE;
+				// Fallback to Vanilla (always works)
+				else                                selected = JSONStringVanilla.INSTANCE;
+			}
+		} else                                      selected = JSONStringVanilla.INSTANCE;
+
 		PROVIDER = selected;
 	}
 

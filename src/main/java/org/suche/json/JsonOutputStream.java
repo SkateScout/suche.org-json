@@ -27,8 +27,8 @@ import java.util.function.Supplier;
 public final class JsonOutputStream implements AutoCloseable {
 	public enum Flags { printNull, printFalse, printEmpty, printOneFractional, printThreeFractional, enumObject }
 	private static final Supplier<Object> ERROR = () -> { throw new IllegalStateException("Cyclic reference"); };
-	private static final java.lang.invoke.VarHandle SHORT_VIEW = JSONStringAddOpens.SHORT_VIEW;
-	private static final java.lang.invoke.VarHandle INT_VIEW = JSONStringAddOpens.INT_VIEW;
+	private static final java.lang.invoke.VarHandle SHORT_VIEW = JSONString.SHORT_VIEW;
+	private static final java.lang.invoke.VarHandle INT_VIEW   = JSONString.INT_VIEW;
 	private static final short[] DIGITS_S = new short[100];
 	static {  for (var i = 0; i < 100; i++) { final var tens = i / 10 + '0'; final var ones = i % 10 + '0'; DIGITS_S[i] = (short) (ones << 8 | tens); } }
 	private static final int        BUFFER_SIZE = 128 * 1024;

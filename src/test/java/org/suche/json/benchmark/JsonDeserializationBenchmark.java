@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
 import org.openjdk.jmh.annotations.Level;
@@ -28,17 +29,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @OutputTimeUnit(TimeUnit.SECONDS)
 @Warmup(iterations = 3, time = 2, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 5, time = 2, timeUnit = TimeUnit.SECONDS)
-@Fork(
-		value = 1,
-		jvmArgsAppend = {
-				"-XX:+UnlockDiagnosticVMOptions",
-				"-XX:+LogCompilation",
-				"-XX:LogFile=jit_metafactory.log"
-		})
+@Fork(value = 3)
 public class JsonDeserializationBenchmark {
-	// 	, "--add-exports", "org.suche.json/org.suche.json=ALL-UNNAMED"
-	// 	, "--add-opens",   "org.suche.json/org.suche.json=ALL-UNNAMED"
-
 	public record CitmCatalog(
 			Map<String, Object> events,
 			Map<String, String> venueNames,
@@ -49,9 +41,7 @@ public class JsonDeserializationBenchmark {
 	private Class<?> dest;
 	private byte[] jsonData;
 
-	@Param({"canada.json"
-		// ,"citm_catalog.json", "twitter.json"
-	})
+	@Param({"canada.json","citm_catalog.json", "twitter.json"})
 	public String fileName;
 
 	@Setup(Level.Trial)
@@ -64,7 +54,7 @@ public class JsonDeserializationBenchmark {
 		}
 	}
 
-	// @State(Scope.Thread)
+	@State(Scope.Thread)
 	public static class EngineState {
 		public JsonEngine myEngine;
 		@Param({
@@ -79,8 +69,8 @@ public class JsonDeserializationBenchmark {
 		}
 	}
 
-	// @Benchmark
-	@Fork(value = 1) // Startet eine nackte JVM OHNE AddOpens
+	@Benchmark
+	// Startet eine nackte JVM OHNE AddOpens
 	public void benchmarkMyEngine_Vanilla(final Blackhole bh, final EngineState state) throws Throwable {
 		try (var is = state.myEngine.jsonInputStream(new ByteArrayInputStream(jsonData))) {
 			bh.consume(is.readObject(dest));
@@ -88,7 +78,7 @@ public class JsonDeserializationBenchmark {
 	}
 
 	// @Benchmark
-	@Fork(value = 1, jvmArgsAppend = {"--add-opens", "java.base/java.lang=ALL-UNNAMED"})
+	@Fork(jvmArgsAppend = {"--add-opens", "java.base/java.lang=ALL-UNNAMED"}) //
 	public void benchmarkMyEngine_AddOpens(final Blackhole bh, final EngineState state) throws Throwable {
 		try (var is = state.myEngine.jsonInputStream(new ByteArrayInputStream(jsonData))) {
 			bh.consume(is.readObject(dest));
@@ -101,7 +91,7 @@ public class JsonDeserializationBenchmark {
 		bh.consume(parsedTree);
 	}
 
-	// @Benchmark
+	@Benchmark
 	public void benchmarkFastjson2(final Blackhole bh) {
 		final var parsedTree = JSON.parseObject(jsonData, dest);
 		bh.consume(parsedTree);

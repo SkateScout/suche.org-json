@@ -7,6 +7,8 @@ final class JSONStringVanilla implements JSONStringProvider {
 	// 0  = Safe ASCII character (can be copied directly)
 	// -1 = Unicode control character requiring \ u00XX escaping
 	// >0 = Direct escape character (e.g., 'n' for \n)
+	// Does not encode Valid JSON '<', '>', '&', U+2028 and U+2029 this break Javascript if embeded.
+
 	static final JSONStringVanilla INSTANCE = new JSONStringVanilla();
 	static final long[] LATIN1_TABLE = JSONString.LATIN1_TABLE;
 
@@ -32,7 +34,7 @@ final class JSONStringVanilla implements JSONStringProvider {
 				if (bad != 0) break;
 
 				// Execute a single 32-bit write
-				JSONStringAddOpens.INT_VIEW.set(dst, dstOff, packed);
+				JSONString.INT_VIEW.set(dst, dstOff, packed);
 				sOff   += 4;
 				dstOff += 4;
 			}
@@ -103,6 +105,7 @@ final class JSONStringVanilla implements JSONStringProvider {
 						}
 					}
 					if (!validSurrogate) {
+						// Invalid char only ? to safe extra bytes that would be required with U+FFFD
 						acc |= (long) '?' << (accLen << 3);
 						accLen++;
 					}
@@ -112,7 +115,6 @@ final class JSONStringVanilla implements JSONStringProvider {
 				// Load next character
 				c = s.charAt(sOff);
 
-				// 3. ANTI-PING-PONG GUARD:
 				// Only jump back into SWAR fast-path if enough clean ASCII characters remain
 				if ((char) (c - 32) <= 95 && c != '"' && c != '\\' && sLen - sOff > 16) {
 					if (accLen > 0) {
